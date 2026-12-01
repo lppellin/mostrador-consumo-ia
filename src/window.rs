@@ -122,8 +122,6 @@ pub fn bring_to_top(_title: &str) {}
 pub fn remove_native_frame(title: &str) -> bool {
     use std::ffi::c_void;
 
-    const DWMWA_NCRENDERING_POLICY: u32 = 2;
-    const DWMNCRP_DISABLED: u32 = 1;
     const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
     const DWMWA_BORDER_COLOR: u32 = 34;
     const DWMWCP_DONOTROUND: u32 = 1;
@@ -140,15 +138,14 @@ pub fn remove_native_frame(title: &str) -> bool {
     };
     unsafe {
         let size = std::mem::size_of::<u32>() as u32;
-        let no_frame_rendering = DWMNCRP_DISABLED;
         let no_round = DWMWCP_DONOTROUND;
         let no_border = DWMWA_COLOR_NONE;
-        DwmSetWindowAttribute(hwnd, DWMWA_NCRENDERING_POLICY, &no_frame_rendering as *const _ as *const c_void, size);
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &no_round as *const _ as *const c_void, size);
         DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &no_border as *const _ as *const c_void, size);
         // Sem margem de moldura estendida: some a linha de 1 px no topo da janela.
         let no_margins = [0i32; 4];
         DwmExtendFrameIntoClientArea(hwnd, &no_margins);
+        make_borderless_popup(hwnd);
     }
     true
 }
@@ -231,3 +228,48 @@ pub fn clip_window(title: &str, top: i32, bottom: i32, width: Option<i32>) {
 
 #[cfg(not(target_os = "windows"))]
 pub fn clip_window(_title: &str, _top: i32, _bottom: i32, _width: Option<i32>) {}
+
+/// Deixa a janela como popup puro: sem legenda, borda, menu nem botoes. Com esses estilos o
+/// Windows redesenha uma moldura no tema antigo quando a regiao ou o foco mudam (no hover);
+/// sem eles nao existe area de moldura para desenhar, e tambem nao ha sombra.
+#[cfg(target_os = "windows")]
+fn make_borderless_popup(hwnd: *mut std::ffi::c_void) {
+    use std::ffi::c_void;
+
+    const GWL_STYLE: i32 = -16;
+    const WS_POPUP: isize = 0x8000_0000u32 as i32 as isize;
+    const FRAME_STYLES: isize = 0x00C0_0000 // legenda e borda
+        | 0x0004_0000 // moldura de redimensionar
+        | 0x0008_0000 // menu do sistema
+        | 0x0002_0000 // minimizar
+        | 0x0001_0000; // maximizar
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_NOZORDER: u32 = 0x0004;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    const SWP_FRAMECHANGED: u32 = 0x0020;
+
+    unsafe extern "system" {
+        fn GetWindowLongPtrW(hwnd: *mut c_void, index: i32) -> isize;
+        fn SetWindowLongPtrW(hwnd: *mut c_void, index: i32, value: isize) -> isize;
+        fn SetWindowPos(hwnd: *mut c_void, after: isize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
+    }
+
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        let wanted = (style & !FRAME_STYLES) | WS_POPUP;
+        if wanted == style {
+            return;
+        }
+        SetWindowLongPtrW(hwnd, GWL_STYLE, wanted);
+        SetWindowPos(
+            hwnd,
+            0,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+    }
+}

@@ -16,6 +16,11 @@ use std::sync::{Arc, Mutex};
 
 const MARGIN: f32 = 8.0;
 const WINDOW_TITLE: &str = "Mostrador - barra de tarefas";
+const BAND_REFRESH_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+
+fn band_id() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("taskbar-band")
+}
 const FALLBACK_TASKBAR_HEIGHT: f32 = 48.0;
 /// Espaco a direita ocupado pela area de notificacao e pelo relogio.
 const RIGHT_RESERVE: f32 = 300.0;
@@ -72,13 +77,16 @@ pub fn show(
     follow_geometry(ctx, size, position);
 
     ctx.show_viewport_deferred(
-        egui::ViewportId::from_hash_of("taskbar-band"),
+        band_id(),
         builder,
         move |ui, _class| {
             let snap = snap.lock().ok().and_then(|guard| guard.clone());
             draw(ui, snap.as_ref(), &cfg, &tx);
         },
     );
+    // A faixa e outro viewport: o egui so o redesenha com eventos nele (o mouse). Sem isto o
+    // valor novo so apareceria ao passar o mouse; o 1 s mantem tambem os textos de renovacao.
+    ctx.request_repaint_after_for(BAND_REFRESH_INTERVAL, band_id());
     // A janela so existe depois do primeiro quadro (e e recriada ao religar a faixa).
     window::remove_native_frame(WINDOW_TITLE);
     window::bring_to_top(WINDOW_TITLE);
@@ -188,7 +196,7 @@ fn draw_cells(ui: &egui::Ui, cells: Rect, window_rect: Rect, readings: &[Reading
 /// Se o tamanho ou a posicao mudaram (medidor ligado ou desligado, modo compacto, lado da
 /// barra), manda a janela ja aberta se ajustar; o construtor so vale na criacao.
 fn follow_geometry(ctx: &egui::Context, size: Vec2, position: [f32; 2]) {
-    let id = egui::ViewportId::from_hash_of("taskbar-band");
+    let id = band_id();
     let key = egui::Id::NULL.with("band-geometry");
     let scale = ctx.pixels_per_point();
     let previous: Option<(Vec2, [f32; 2], f32)> = ctx.data(|data| data.get_temp(key));
