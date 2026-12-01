@@ -1,0 +1,24 @@
+﻿[package]
+name = "mostrador"
+version = "0.1.0"
+edition = "2024"
+description = "Mostrador flutuante de consumo do Claude Code para Windows"
+
+[dependencies]
+base64 = "0.23.1"
+chrono = "0.4.45"
+dirs = "7.0.0"
+eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "clipboard"] }
+getrandom = "0.4.3"
+open = "5.4.5"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.3"
+tray-icon = "0.27.0"
+ureq = "3.5.2"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true
