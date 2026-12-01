@@ -71,3 +71,17 @@ pub fn link(ui: &Ui, anchor: Pos2, align: Align2, text: &str) -> bool {
 pub fn paint_card(painter: &Painter, rect: Rect) {
     painter.rect_filled(rect, CornerRadius::same(CARD_RADIUS), theme::BG);
 }
+
+/// Controla quando a area da dica pode ser revelada. A dica e desenhada no primeiro quadro com o
+/// mouse em cima, mas a area so e liberada no quadro seguinte: assim a janela ja tem a imagem
+/// pronta quando aparece, e nao mostra por um instante o fundo antigo do Windows.
+pub fn tip_ready(ctx: &egui::Context, key: &str, hovered: bool) -> bool {
+    let id = egui::Id::NULL.with(key);
+    let frames: u32 = ctx.data(|data| data.get_temp(id)).unwrap_or(0);
+    let frames = if hovered { frames.saturating_add(1) } else { 0 };
+    ctx.data_mut(|data| data.insert_temp(id, frames));
+    if hovered && frames < 2 {
+        ctx.request_repaint();
+    }
+    frames >= 2
+}

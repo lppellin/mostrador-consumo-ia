@@ -174,7 +174,7 @@ pub fn tray_icon_size() -> u32 {
 #[cfg(target_os = "windows")]
 thread_local! {
     /// Janelas ja recortadas e o recorte usado, para so refazer quando mudar.
-    static CLIPPED: std::cell::RefCell<std::collections::HashMap<usize, (i32, i32, i32, i32, i32)>> =
+    static CLIPPED: std::cell::RefCell<std::collections::HashMap<usize, (i32, i32, i32, i32, i32, bool)>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
@@ -182,7 +182,7 @@ thread_local! {
 /// para fora das `rows` primeiras linhas (fisicas), o que inclui essa, e, se houver `width`,
 /// para fora do que passar dessa largura (fisica).
 #[cfg(target_os = "windows")]
-fn clip_edges(hwnd: *mut std::ffi::c_void, top: i32, bottom: i32, width: Option<i32>) {
+fn clip_edges(hwnd: *mut std::ffi::c_void, top: i32, bottom: i32, width: Option<i32>, hidden: bool) {
     use std::ffi::c_void;
 
     #[repr(C)]
@@ -203,15 +203,21 @@ fn clip_edges(hwnd: *mut std::ffi::c_void, top: i32, bottom: i32, width: Option<
     }
     let size = (rect.right - rect.left, rect.bottom - rect.top);
     let visible_width = width.map_or(size.0, |w| w.clamp(1, size.0));
-    let key = (size.0, size.1, top, bottom, visible_width);
+    let key = (size.0, size.1, top, bottom, visible_width, hidden);
     let already_clipped = CLIPPED.with(|map| map.borrow().get(&(hwnd as usize)) == Some(&key));
     if already_clipped {
         return;
     }
     unsafe {
         // Depois do SetWindowRgn o sistema e dono da regiao.
-        let region = CreateRectRgn(0, top, visible_width, (size.1 - bottom).max(top + 1));
-        SetWindowRgn(hwnd, region, 1);
+        let region = if hidden {
+            // Regiao vazia: a janela some e deixa de receber o mouse, sem esconder a janela de verdade.
+            CreateRectRgn(0, 0, 0, 0)
+        } else {
+            CreateRectRgn(0, top, visible_width, (size.1 - bottom).max(top + 1))
+        };
+        // Sem pedir redesenho: o redesenho forcado pinta o fundo de classe antigo do Windows.
+        SetWindowRgn(hwnd, region, 0);
     }
     CLIPPED.with(|map| map.borrow_mut().insert(hwnd as usize, key));
 }
@@ -222,7 +228,7 @@ fn clip_edges(hwnd: *mut std::ffi::c_void, top: i32, bottom: i32, width: Option<
 #[cfg(target_os = "windows")]
 pub fn clip_window(title: &str, top: i32, bottom: i32, width: Option<i32>) {
     if let Some(hwnd) = find_window(title) {
-        clip_edges(hwnd, top.max(1), bottom.max(0), width);
+        clip_edges(hwnd, top.max(1), bottom.max(0), width, is_hidden(title));
     }
 }
 
@@ -237,6 +243,8 @@ fn make_borderless_popup(hwnd: *mut std::ffi::c_void) {
     use std::ffi::c_void;
 
     const GWL_STYLE: i32 = -16;
+    const GCLP_HBRBACKGROUND: i32 = -10;
+    const NULL_BRUSH: i32 = 5;
     const WS_POPUP: isize = 0x8000_0000u32 as i32 as isize;
     const FRAME_STYLES: isize = 0x00C0_0000 // legenda e borda
         | 0x0004_0000 // moldura de redimensionar
@@ -249,6 +257,13 @@ fn make_borderless_popup(hwnd: *mut std::ffi::c_void) {
     const SWP_NOACTIVATE: u32 = 0x0010;
     const SWP_FRAMECHANGED: u32 = 0x0020;
 
+    #[link(name = "gdi32")]
+    unsafe extern "system" {
+        fn GetStockObject(kind: i32) -> *mut c_void;
+    }
+    unsafe extern "system" {
+        fn SetClassLongPtrW(hwnd: *mut c_void, index: i32, value: isize) -> usize;
+    }
     unsafe extern "system" {
         fn GetWindowLongPtrW(hwnd: *mut c_void, index: i32) -> isize;
         fn SetWindowLongPtrW(hwnd: *mut c_void, index: i32, value: isize) -> isize;
@@ -256,6 +271,8 @@ fn make_borderless_popup(hwnd: *mut std::ffi::c_void) {
     }
 
     unsafe {
+        // Sem pincel de fundo: o Windows nao pinta a janela com a cor classica antes do egui.
+        SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, GetStockObject(NULL_BRUSH) as isize);
         let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
         let wanted = (style & !FRAME_STYLES) | WS_POPUP;
         if wanted == style {
@@ -273,3 +290,34 @@ fn make_borderless_popup(hwnd: *mut std::ffi::c_void) {
         );
     }
 }
+
+#[cfg(target_os = "windows")]
+thread_local! {
+    /// Titulos das janelas "escondidas" por regiao vazia.
+    static HIDDEN: std::cell::RefCell<std::collections::HashSet<String>> =
+        std::cell::RefCell::new(std::collections::HashSet::new());
+}
+
+#[cfg(target_os = "windows")]
+fn is_hidden(title: &str) -> bool {
+    HIDDEN.with(|set| set.borrow().contains(title))
+}
+
+/// Esconde ou mostra a janela sem usar `Visible`. Esconder de verdade faz o Windows refazer os
+/// estilos da janela ao mostrar de novo (a moldura antiga aparece por alguns quadros) e faz o
+/// egui parar de rodar a interface, o que derruba a faixa da barra de tarefas. Com a regiao
+/// vazia a janela continua existindo, so nao aparece nem recebe o mouse.
+#[cfg(target_os = "windows")]
+pub fn set_hidden(title: &str, hidden: bool) {
+    HIDDEN.with(|set| {
+        let mut set = set.borrow_mut();
+        if hidden {
+            set.insert(title.to_owned());
+        } else {
+            set.remove(title);
+        }
+    });
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn set_hidden(_title: &str, _hidden: bool) {}

@@ -5,7 +5,7 @@
 use crate::app::{App, ZoomChange};
 use crate::meter::{self, Reading, compact_cell_width, px, stacked_height, stacked_width, tip_area_height, tip_width};
 use crate::theme;
-use crate::widgets::{icon_button, link, paint_card, paint_text, paint_wrapped};
+use crate::widgets::{icon_button, link, paint_card, paint_text, paint_wrapped, tip_ready};
 use crate::window;
 use eframe::egui::{self, Align2, Rect, Vec2, pos2, vec2};
 
@@ -19,13 +19,9 @@ fn icon_size() -> f32 {
 fn icon_gap() -> f32 {
     px(2.0)
 }
-fn side_width() -> f32 {
-    icon_size() + px(4.0)
-}
-
-/// Altura do painel compacto: cabem os tres botoes empilhados.
+/// Altura do painel compacto: o anel com uma pequena folga.
 fn compact_height() -> f32 {
-    3.0 * icon_size() + 2.0 * icon_gap() + px(2.0)
+    px(36.0)
 }
 /// Area acima do painel compacto onde aparece a dica; fica recortada sem o mouse em cima.
 fn detail_height() -> f32 {
@@ -85,7 +81,7 @@ impl View {
                 compact_height() + detail_height(),
             ),
             View::Meters { readings, compact: false } => vec2(
-                readings.len() as f32 * stacked_width() + side_width() + 2.0 * pad(),
+                readings.len() as f32 * stacked_width() + 2.0 * pad(),
                 stacked_height() + 2.0 * pad(),
             ),
             View::Notice { offer_login: true, .. } => vec2(NOTICE_WIDTH, NOTICE_WITH_LINK_HEIGHT),
@@ -127,21 +123,26 @@ pub fn draw(app: &mut App, ctx: &egui::Context, ui: &mut egui::Ui) {
     paint_card(ui.painter(), visible);
 
     // Registrado primeiro: os botoes, registrados depois, tem prioridade sobre o arraste.
-    let drag = ui.interact(visible, ui.make_persistent_id("drag-region"), egui::Sense::drag());
+    let drag = ui.interact(visible, ui.make_persistent_id("drag-region"), egui::Sense::click_and_drag());
     if drag.drag_started() {
         ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
     }
+    // Um clique nos medidores (ou no fundo do painel) atualiza na hora.
+    if drag.clicked() {
+        app.refresh();
+    }
 
     match view {
-        View::Meters { readings, compact: true } => draw_compact_meters(app, ui, rect, &readings, hovered),
-        View::Meters { readings, compact: false } => draw_meters(app, ui, rect, &readings),
+        View::Meters { readings, compact: true } => draw_compact_meters(ui, rect, &readings, hovered),
+        View::Meters { readings, compact: false } => draw_meters(ui, rect, &readings),
         View::Notice { message, offer_login } => draw_notice(app, ui, rect, &message, offer_login),
         View::Login => draw_login(app, ui, rect),
     }
 
     // Recorta a linha cinza do topo e, no compacto sem mouse, a area da dica e o que passa do painel.
     let ppp = ctx.pixels_per_point();
-    let (hidden_top, visible_width) = if compact && hovered.is_none() {
+    let tip_ready = tip_ready(ctx, "panel-tip", hovered.is_some());
+    let (hidden_top, visible_width) = if compact && !tip_ready {
         ((detail_height() * ppp).round() as i32, Some((visible.width() * ppp).round() as i32))
     } else {
         (1, None)
@@ -165,10 +166,6 @@ fn zoom_request(ctx: &egui::Context) -> Option<ZoomChange> {
     })
 }
 
-fn pointer_inside(ui: &egui::Ui, rect: Rect) -> bool {
-    ui.input(|i| i.pointer.hover_pos()).is_some_and(|pos| rect.contains(pos))
-}
-
 /// Indice do anel sob o mouse, se houver.
 fn hovered_cell(ui: &egui::Ui, cells: Rect, count: usize) -> Option<usize> {
     let pos = ui.input(|i| i.pointer.hover_pos())?;
@@ -177,7 +174,7 @@ fn hovered_cell(ui: &egui::Ui, cells: Rect, count: usize) -> Option<usize> {
 
 /// Largura do painel compacto; a janela pode ser mais larga por causa da dica.
 fn compact_width(count: usize) -> f32 {
-    count as f32 * compact_cell_width() + side_width() + 2.0 * pad()
+    count as f32 * compact_cell_width() + 2.0 * pad()
 }
 
 fn compact_cells(rect: Rect, count: usize) -> Rect {
@@ -187,34 +184,7 @@ fn compact_cells(rect: Rect, count: usize) -> Rect {
     )
 }
 
-/// Coluna de botoes: atualizar sempre visivel; configuracoes e fechar so com o mouse em cima.
-fn draw_side_buttons(app: &mut App, ui: &egui::Ui, hover_area: Rect, x: f32, first_y: f32) {
-    let button = |index: usize| {
-        let y = first_y + index as f32 * (icon_size() + icon_gap());
-        Rect::from_center_size(pos2(x, y), vec2(icon_size(), icon_size()))
-    };
-
-    let refresh_color = if app.busy {
-        theme::DIM
-    } else if app.error.is_some() {
-        theme::WARN
-    } else {
-        theme::MUTED
-    };
-    if icon_button(ui, button(0), "float-refresh", theme::draw_refresh_icon, refresh_color) {
-        app.refresh();
-    }
-    if pointer_inside(ui, hover_area) {
-        if icon_button(ui, button(1), "float-settings", theme::draw_settings_icon, theme::MUTED) {
-            app.open_settings();
-        }
-        if icon_button(ui, button(2), "float-close", theme::draw_close_icon, theme::MUTED) {
-            app.hide();
-        }
-    }
-}
-
-fn draw_meters(app: &mut App, ui: &egui::Ui, rect: Rect, readings: &[Reading]) {
+fn draw_meters(ui: &egui::Ui, rect: Rect, readings: &[Reading]) {
     let cells = Rect::from_min_size(
         rect.min + vec2(pad(), pad()),
         vec2(readings.len() as f32 * stacked_width(), stacked_height()),
@@ -222,12 +192,10 @@ fn draw_meters(app: &mut App, ui: &egui::Ui, rect: Rect, readings: &[Reading]) {
     for (cell, reading) in meter::columns(cells, readings.len()).zip(readings) {
         meter::draw_stacked_cell(ui.painter(), cell, reading);
     }
-    let x = cells.right() + side_width() / 2.0;
-    draw_side_buttons(app, ui, rect, x, meter::stacked_ring_y(cells.top()));
 }
 
 /// So os aneis; ao passar o mouse num deles, uma dica com o nome e a renovacao abre acima do painel.
-fn draw_compact_meters(app: &mut App, ui: &egui::Ui, rect: Rect, readings: &[Reading], hovered: Option<usize>) {
+fn draw_compact_meters(ui: &egui::Ui, rect: Rect, readings: &[Reading], hovered: Option<usize>) {
     let cells = compact_cells(rect, readings.len());
     for (cell, reading) in meter::columns(cells, readings.len()).zip(readings) {
         meter::draw_compact_cell(ui.painter(), cell, reading);
@@ -238,12 +206,6 @@ fn draw_compact_meters(app: &mut App, ui: &egui::Ui, rect: Rect, readings: &[Rea
         meter::draw_tooltip(ui.painter(), rect, anchor_x, &readings[index]);
     }
 
-    let visible = Rect::from_min_size(
-        rect.min + vec2(0.0, detail_height()),
-        vec2(compact_width(readings.len()), compact_height()),
-    );
-    let x = cells.right() + side_width() / 2.0;
-    draw_side_buttons(app, ui, visible, x, cells.center().y - icon_size() - icon_gap());
 }
 
 /// Icones de configuracoes e fechar no canto superior direito, sem fundo.

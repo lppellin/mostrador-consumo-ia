@@ -42,8 +42,8 @@ impl TrayDevice {
 #[serde(rename_all = "lowercase")]
 pub enum TaskbarSide {
     #[default]
-    Right,
     Left,
+    Right,
 }
 
 impl TaskbarSide {
@@ -140,7 +140,7 @@ fn default_scale() -> f32 {
 }
 
 fn default_refresh() -> u64 {
-    300
+    90
 }
 
 fn default_true() -> bool {
@@ -154,7 +154,7 @@ fn default_false() -> bool {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            refresh_secs: 300,
+            refresh_secs: 90,
             write_back: true,
             position: None,
             own_token: None,
@@ -164,7 +164,7 @@ impl Default for AppConfig {
             use_claude_code_login: true,
             show_panel: true,
             show_taskbar: false,
-            taskbar_side: TaskbarSide::Right,
+            taskbar_side: TaskbarSide::Left,
             taskbar_compact: false,
             floating_compact: false,
             floating_scale: 1.0,

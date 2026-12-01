@@ -46,8 +46,6 @@ pub struct App {
     pub login_waiting: bool,
     pub code_input: String,
 
-    /// Ultimo estado de visibilidade enviado a janela.
-    applied_visible: bool,
     /// Ultimo tamanho pedido a janela do painel.
     applied_size: Option<egui::Vec2>,
     /// Altura da area transparente acima do painel visivel (detalhes do modo compacto).
@@ -87,7 +85,6 @@ impl App {
             needs_login: false,
             login_waiting: false,
             code_input: String::new(),
-            applied_visible: true,
             applied_size: None,
             applied_top_offset: 0.0,
             applied_scale: 0.0,
@@ -318,17 +315,15 @@ impl App {
         }
     }
 
-    /// A bandeja e o botao de fechar alteram `visible`; a janela segue esse valor.
-    fn sync_visibility(&mut self, ctx: &egui::Context) {
-        let wanted = self.is_visible();
-        if wanted == self.applied_visible {
-            return;
+    /// A bandeja e o botao de fechar alteram `visible`. A janela nunca e escondida de verdade:
+    /// ela fica com a regiao vazia (veja `window::set_hidden`).
+    fn sync_visibility(&self) {
+        let hidden = !self.is_visible();
+        window::set_hidden(crate::MAIN_WINDOW_TITLE, hidden);
+        if hidden {
+            // O painel so recorta a janela quando se desenha; escondido, o recorte e feito aqui.
+            window::clip_window(crate::MAIN_WINDOW_TITLE, 1, 0, None);
         }
-        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(wanted));
-        if wanted {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-        }
-        self.applied_visible = wanted;
     }
 }
 
@@ -358,7 +353,7 @@ impl eframe::App for App {
         }
         self.close_settings_if_requested();
         self.sync_panel_setting();
-        self.sync_visibility(ctx);
+        self.sync_visibility();
         if let Some(tray) = &self.tray {
             tray.sync_checks(self.is_visible(), self.cfg.show_taskbar);
         }
