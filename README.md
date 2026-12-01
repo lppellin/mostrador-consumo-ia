@@ -10,6 +10,8 @@ Painel flutuante para Windows que mostra o consumo da conta do Claude Code:
 
 A interface usa Rust, eframe/egui e uma thread separada para as chamadas de rede.
 
+![Mostrador: janela de configurações, painel flutuante e medidores na barra de tarefas](docs/screenshot.png)
+
 ## Requisitos
 
 - Windows 10 ou 11;
