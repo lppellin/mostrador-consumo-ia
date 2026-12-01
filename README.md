@@ -5,7 +5,7 @@ Painel flutuante para Windows que mostra o consumo da conta do Claude Code:
 - sessão de 5 horas;
 - consumo semanal;
 - previsão de renovação de cada janela;
-- atualização automática a cada 5 minutos;
+- atualização automática a cada 90 segundos (configurável), e ao clicar nos medidores;
 - ícone na bandeja do sistema, com ações para mostrar, ocultar, atualizar e sair.
 
 A interface usa Rust, eframe/egui e uma thread separada para as chamadas de rede.
@@ -72,7 +72,7 @@ Opções principais:
 
 ```json
 {
-  "refresh_secs": 300,
+  "refresh_secs": 90,
   "write_back": true,
   "position": [100.0, 100.0]
 }

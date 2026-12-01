@@ -13,7 +13,6 @@ pub const BG: Color32 = Color32::from_rgb(0x1A, 0x14, 0x11);
 pub const BORDER: Color32 = Color32::from_rgb(0x2E, 0x24, 0x1F);
 pub const TEXT: Color32 = Color32::from_rgb(0xF2, 0xEB, 0xE4);
 pub const MUTED: Color32 = Color32::from_rgb(0xA6, 0x9A, 0x92);
-pub const DIM: Color32 = Color32::from_rgb(0x7C, 0x6F, 0x68);
 pub const ACCENT: Color32 = Color32::from_rgb(0xD9, 0x77, 0x57); // laranja Claude
 pub const TRACK: Color32 = Color32::from_rgb(0x3A, 0x2E, 0x28);
 pub const HOVER: Color32 = Color32::from_rgb(0x33, 0x28, 0x22);
@@ -291,30 +290,3 @@ pub fn draw_close_icon(painter: &egui::Painter, rect: egui::Rect, color: Color32
     painter.line_segment([c + egui::vec2(-d, d), c + egui::vec2(d, -d)], stroke);
 }
 
-/// Desenha um icone de atualizar simples: arco aberto com uma ponta de seta cheia no fim.
-pub fn draw_refresh_icon(painter: &egui::Painter, rect: egui::Rect, color: Color32) {
-    let center = rect.center();
-    let radius = rect.width() / 2.0 - 4.5;
-
-    let start = 60f32.to_radians();
-    let end = start + 280f32.to_radians();
-    let steps = 24;
-    let arc: Vec<egui::Pos2> = (0..=steps)
-        .map(|i| {
-            let angle = start + (end - start) * (i as f32 / steps as f32);
-            center + egui::vec2(angle.cos(), angle.sin()) * radius
-        })
-        .collect();
-    painter.add(egui::Shape::line(arc, egui::epaint::PathStroke::new(1.5, color)));
-
-    // Ponta de seta cheia no fim do arco, apontando na direcao do giro.
-    let radial = egui::vec2(end.cos(), end.sin());
-    let tangent = egui::vec2(-end.sin(), end.cos());
-    let base = center + radial * radius - tangent * 1.0;
-    let head = vec![
-        base + tangent * 4.5,
-        base + radial * 3.2,
-        base - radial * 3.2,
-    ];
-    painter.add(egui::Shape::convex_polygon(head, color, egui::Stroke::NONE));
-}

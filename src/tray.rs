@@ -148,13 +148,8 @@ fn update_icon(tray: &TrayIcon, pct: Option<f32>, tooltip: &str) {
 }
 
 fn toggle_visible(ctx: &egui::Context, visible: &AtomicBool) {
+    // So alterna o estado: o app esconde ou mostra a janela por regiao, sem comandos de visibilidade.
     let show = !visible.load(Ordering::Relaxed);
     visible.store(show, Ordering::Relaxed);
-    if show {
-        ctx.send_viewport_cmd(ViewportCommand::Visible(true));
-        ctx.send_viewport_cmd(ViewportCommand::Focus);
-    } else {
-        ctx.send_viewport_cmd(ViewportCommand::Visible(false));
-    }
     ctx.request_repaint();
 }

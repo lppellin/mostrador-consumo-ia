@@ -7,7 +7,7 @@ use crate::meter::{self, EXPANDED_CELL_WIDTH, Reading, compact_cell_width, tip_a
 use crate::model::Meter;
 use crate::model::Usage;
 use crate::theme::{self, BAR_H};
-use crate::widgets::{icon_button, paint_text};
+use crate::widgets::{paint_text, tip_ready};
 use crate::worker::Cmd;
 use crate::window;
 use eframe::egui::{self, Align2, Rect, Vec2, pos2, vec2};
@@ -25,8 +25,8 @@ const FALLBACK_TASKBAR_HEIGHT: f32 = 48.0;
 /// Espaco a direita ocupado pela area de notificacao e pelo relogio.
 const RIGHT_RESERVE: f32 = 300.0;
 const PADDING_X: f32 = 6.0;
-const REFRESH_SIZE: f32 = 18.0;
-const REFRESH_SLOT: f32 = REFRESH_SIZE + 6.0;
+/// Largura minima da faixa: cabe o texto "indisponivel" quando ainda nao ha dados.
+const MIN_CONTENT_WIDTH: f32 = 56.0;
 
 
 /// Largura da faixa: acompanha quantos medidores estao visiveis.
@@ -37,7 +37,7 @@ fn content_width(cfg: &AppConfig) -> f32 {
         .count()
         .max(1) as f32;
     let cell = if cfg.taskbar_compact { compact_cell_width() } else { EXPANDED_CELL_WIDTH };
-    count * cell + REFRESH_SLOT + 2.0 * PADDING_X
+    (count * cell + 2.0 * PADDING_X).max(MIN_CONTENT_WIDTH)
 }
 
 /// Tamanho da janela: a faixa e, no modo compacto, a area da dica por cima dela. A dica pode ser
@@ -137,39 +137,39 @@ fn draw(ui: &mut egui::Ui, snap: Option<&Usage>, cfg: &AppConfig, tx: &Sender<Cm
             ui.painter(),
             band.center(),
             Align2::CENTER_CENTER,
-            "Sem medidores para mostrar",
-            9.5,
+            "indisponível",
+            8.5,
             theme::MUTED,
         );
     } else {
         let cells = Rect::from_min_max(
             band.min + vec2(PADDING_X, 0.0),
-            pos2(band.right() - REFRESH_SLOT, band.bottom()),
+            pos2(band.right() - PADDING_X, band.bottom()),
         );
-        tip_shown = draw_cells(ui, cells, window_rect, &readings, cfg.taskbar_compact);
-
-        let button = Rect::from_center_size(
-            pos2(band.right() - REFRESH_SLOT / 2.0 - 2.0, band.center().y),
-            vec2(REFRESH_SIZE, REFRESH_SIZE),
-        );
-        if icon_button(ui, button, "band-refresh", theme::draw_refresh_icon, theme::MUTED) {
-            let _ = tx.send(Cmd::Refresh);
-        }
+        tip_shown = draw_cells(ui, cells, window_rect, &readings, cfg.taskbar_compact, tx);
     }
 
     // Sem dica, a area acima da faixa e cortada para nao bloquear o mouse sobre a tela.
-    let hidden_rows = if cfg.taskbar_compact && !tip_shown {
+    let tip_ready = tip_ready(ui.ctx(), "band-tip", tip_shown);
+    let hidden_rows = if cfg.taskbar_compact && !tip_ready {
         (tip_area_height() * ui.ctx().pixels_per_point()).round() as i32
     } else {
         1
     };
     let ppp = ui.ctx().pixels_per_point();
-    let visible_width = if tip_shown { None } else { Some((content_width(cfg) * ppp).round() as i32) };
+    let visible_width = if tip_ready { None } else { Some((content_width(cfg) * ppp).round() as i32) };
     window::clip_window(WINDOW_TITLE, hidden_rows, 0, visible_width);
 }
 
 /// Desenha os medidores. Devolve `true` se a dica de algum deles foi mostrada.
-fn draw_cells(ui: &egui::Ui, cells: Rect, window_rect: Rect, readings: &[Reading], compact: bool) -> bool {
+fn draw_cells(
+    ui: &egui::Ui,
+    cells: Rect,
+    window_rect: Rect,
+    readings: &[Reading],
+    compact: bool,
+    tx: &Sender<Cmd>,
+) -> bool {
     let widths = if compact { compact_cell_width() } else { EXPANDED_CELL_WIDTH };
     let mut tip_shown = false;
     for (index, reading) in readings.iter().enumerate() {
@@ -177,15 +177,19 @@ fn draw_cells(ui: &egui::Ui, cells: Rect, window_rect: Rect, readings: &[Reading
             pos2(cells.left() + index as f32 * widths, cells.top()),
             vec2(widths, cells.height()),
         );
+        // Clicar num medidor atualiza na hora.
+        let response = ui
+            .interact(cell, ui.make_persistent_id(("band-cell", index)), egui::Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if response.clicked() {
+            let _ = tx.send(Cmd::Refresh);
+        }
         if !compact {
             meter::draw_side_cell(ui.painter(), cell, reading);
             continue;
         }
         meter::draw_compact_cell(ui.painter(), cell, reading);
-        let hovered = ui
-            .interact(cell, ui.make_persistent_id(("band-cell", index)), egui::Sense::hover())
-            .hovered();
-        if hovered && !tip_shown {
+        if response.hovered() && !tip_shown {
             meter::draw_tooltip(ui.painter(), window_rect, cell.center().x, reading);
             tip_shown = true;
         }
