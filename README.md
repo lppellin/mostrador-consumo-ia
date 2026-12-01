@@ -114,3 +114,16 @@ O log guarda erros de rede e autenticação. O arquivo é reiniciado quando pass
 - Uso simultâneo de várias ferramentas com a mesma credencial exige cuidado porque refresh tokens podem ser rotacionados.
 - O consumo exibido é o percentual informado pela API, não uma estimativa local.
 
+## A fazer
+
+### Suporte a outros agentes e IAs
+
+- Suporte ao Google Antigravity: reutilizar a sessão local dele, sem pedir outra senha. Depende de APIs internas do Google Cloud Code, que podem mudar ou restringir clientes externos. Esse risco deve ser apresentado antes de habilitar a integração.
+- Avaliar o monitoramento do OpenCode e do OpenRouter.
+- Seletor de agente/IA: ao entrar, o usuário escolhe qual agente/IA quer autenticar.
+
+### Depois
+
+- Lidar com 2 ou mais agentes ao mesmo tempo.
+- Expandir os componentes (painel flutuante, faixa da barra de tarefas e ícone da bandeja) para mostrar cada agente com uma cor diferente.
+- Expandir as configurações por agente/IA.
